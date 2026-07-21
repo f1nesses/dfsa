@@ -20,7 +20,7 @@ conn = sqlite3.connect('game_data.db')
 cursor = conn.cursor()
 
 # ============================
-# 2. СОЗДАНИЕ ВСЕХ ТАБЛИЦ (ПОЛНАЯ СТРУКТУРА)
+# 2. СОЗДАНИЕ ВСЕХ ТАБЛИЦ
 # ============================
 cursor.execute('''
     CREATE TABLE IF NOT EXISTS players (
@@ -223,11 +223,6 @@ def format_number(num):
     elif num < 1e18: return f"{num/1e15:.2f}Aa"
     else: return f"{num/1e18:.2f}Zz"
 
-def format_hp_bar(current, max_hp):
-    percent = min(100, int((current / max_hp) * 100))
-    filled = percent // 10
-    return "▰" * filled + "▱" * (10 - filled)
-
 # ============================
 # 4. ОСНОВНАЯ КЛАВИАТУРА
 # ============================
@@ -241,7 +236,7 @@ main_kb = ReplyKeyboardMarkup(
 )
 
 # ============================
-# 5. БАЗОВЫЕ КОМАНДЫ И КНОПКИ
+# 5. КОМАНДЫ И КНОПКИ
 # ============================
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message):
@@ -300,14 +295,22 @@ MINES_DATA = [
 ]
 
 async def show_mines(message: types.Message):
-    kb = InlineKeyboardMarkup(inline_keyboard=[], row_width=3)
-    kb.row(
-        InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_menu"),
-        InlineKeyboardButton(text="⚡ Выбрать Максимальную", callback_data="choose_max")
-    )
+    # Создаем клавиатуру через список списков
+    buttons = [
+        [InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_menu")],
+        [InlineKeyboardButton(text="⚡ Выбрать Максимальную", callback_data="choose_max")]
+    ]
+    # Шахты добавляем по 3 в ряд
+    row = []
     for mine in MINES_DATA:
-        btn = InlineKeyboardButton(text=f"{mine['name']} (LVL {mine['lvl']})", callback_data=f"mine_{mine['lvl']}")
-        kb.insert(btn)
+        row.append(InlineKeyboardButton(text=f"{mine['name']} (LVL {mine['lvl']})", callback_data=f"mine_{mine['lvl']}"))
+        if len(row) == 3:
+            buttons.append(row)
+            row = []
+    if row:
+        buttons.append(row)
+    
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
     await message.answer("🏞️ **Выбери шахту:**", reply_markup=kb, parse_mode="Markdown")
 
 @dp.callback_query(lambda c: c.data and c.data.startswith('mine_'))
@@ -341,21 +344,26 @@ async def cmd_mine_status(message: types.Message):
     if time_mult < 0.3: time_mult = 0.3
     total_sec = base_hours * 3600 * time_mult
 
-    kb = InlineKeyboardMarkup(inline_keyboard=[])
+    buttons = []
     if end_time > 0:
         remaining = int(end_time - time.time())
         if remaining <= 0:
-            kb.add(InlineKeyboardButton(text="🧺 Собрать", callback_data="collect_mine"))
-            kb.add(InlineKeyboardButton(text="⛏️ Добывать ещё", callback_data="restart_mining"))
+            buttons.append([InlineKeyboardButton(text="🧺 Собрать", callback_data="collect_mine")])
+            buttons.append([InlineKeyboardButton(text="⛏️ Добывать ещё", callback_data="restart_mining")])
         else:
-            kb.add(InlineKeyboardButton(text="⛔ Остановить", callback_data="stop_mining"))
+            buttons.append([InlineKeyboardButton(text="⛔ Остановить", callback_data="stop_mining")])
     else:
         if mine_index < len(MINES_DATA):
-            kb.add(InlineKeyboardButton(text="⛏️ Начать копать!", callback_data="start_mining"))
+            buttons.append([InlineKeyboardButton(text="⛏️ Начать копать!", callback_data="start_mining")])
         else:
-            kb.add(InlineKeyboardButton(text="⛏️ Выбрать шахту", callback_data="none"))
+            buttons.append([InlineKeyboardButton(text="⛏️ Выбрать шахту", callback_data="none")])
 
-    kb.row(InlineKeyboardButton(text="❌ Закрыть", callback_data="close_menu"), InlineKeyboardButton(text="🔄 Обновить", callback_data="refresh_mining"))
+    buttons.append([
+        InlineKeyboardButton(text="❌ Закрыть", callback_data="close_menu"),
+        InlineKeyboardButton(text="🔄 Обновить", callback_data="refresh_mining")
+    ])
+    
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
 
     if end_time > 0:
         remaining = max(0, int(end_time - time.time()))
@@ -466,19 +474,28 @@ def get_bosses_keyboard(page: int):
     start = page * per_page
     end = start + per_page
     page_bosses = BOSSES_DATA[start:end]
-    kb = InlineKeyboardMarkup(inline_keyboard=[], row_width=1)
+    
+    buttons = []
+    # Боссы (по 1 в ряд)
     for i, boss in enumerate(page_bosses):
-        kb.add(InlineKeyboardButton(text=f"🧬 {boss['name']}", callback_data=f"boss_{start+i}"))
+        buttons.append([InlineKeyboardButton(text=f"🧬 {boss['name']}", callback_data=f"boss_{start+i}")])
+    
+    # Навигация
     nav = []
-    if page > 0: nav.append(InlineKeyboardButton(text="◀️", callback_data=f"boss_page_{page-1}"))
-    else: nav.append(InlineKeyboardButton(text="🔹", callback_data="none"))
+    if page > 0:
+        nav.append(InlineKeyboardButton(text="◀️", callback_data=f"boss_page_{page-1}"))
+    else:
+        nav.append(InlineKeyboardButton(text="🔹", callback_data="none"))
     nav.append(InlineKeyboardButton(text=f"{page+1}/{(len(BOSSES_DATA)+per_page-1)//per_page}", callback_data="none"))
     if page < (len(BOSSES_DATA)+per_page-1)//per_page - 1:
         nav.append(InlineKeyboardButton(text="▶️", callback_data=f"boss_page_{page+1}"))
-    else: nav.append(InlineKeyboardButton(text="🔹", callback_data="none"))
-    kb.row(*nav)
-    kb.add(InlineKeyboardButton(text="❌ Закрыть", callback_data="close_menu"))
-    return kb
+    else:
+        nav.append(InlineKeyboardButton(text="🔹", callback_data="none"))
+    buttons.append(nav)
+    
+    buttons.append([InlineKeyboardButton(text="❌ Закрыть", callback_data="close_menu")])
+    
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 @dp.callback_query(lambda c: c.data and c.data.startswith('boss_page_'))
 async def change_boss_page(callback_query: types.CallbackQuery):
@@ -498,7 +515,7 @@ async def process_boss(callback_query: types.CallbackQuery):
     cursor.execute(f"UPDATE players SET {col} = {col} + 1, bosses_killed = bosses_killed + 1 WHERE user_id = ?", (callback_query.from_user.id,))
     conn.commit()
     await callback_query.answer(f"💥 Ты раздавил {boss['name']} и получил {boss['drop']}!", show_alert=True)
-    await callback_query.message.edit_text(f"🧪 Победа над {boss['name']}!\n🎁 Дроп: {boss['drop']}", reply_markup=InlineKeyboardMarkup(inline_keyboard=[]).add(InlineKeyboardButton(text="🔙 К слаймам", callback_data="back_to_bosses")))
+    await callback_query.message.edit_text(f"🧪 Победа над {boss['name']}!\n🎁 Дроп: {boss['drop']}", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔙 К слаймам", callback_data="back_to_bosses")]]))
 
 @dp.callback_query(lambda c: c.data == 'back_to_bosses')
 async def back_to_bosses(callback_query: types.CallbackQuery):
@@ -510,15 +527,18 @@ async def back_to_bosses(callback_query: types.CallbackQuery):
 async def show_backpack(message: types.Message):
     user = get_player(message.from_user.id)
     text = f"🪨 **Руда**\n...........\nВсего: {format_number(user[4])}\n\n💜 **Индигониум**\nВсего: {format_number(user[6])}\n\n✨ **Эфир**\nВсего: {format_number(user[5])}"
-    kb = InlineKeyboardMarkup(inline_keyboard=[], row_width=4)
-    kb.add(InlineKeyboardButton(text="💸 Продать", callback_data="sell_resources"))
-    kb.row(
-        InlineKeyboardButton(text="🪨 Руда", callback_data="inv_ore"),
-        InlineKeyboardButton(text="🎨 Материалы", callback_data="inv_mats"),
-        InlineKeyboardButton(text="🧪 Расходники", callback_data="inv_pots"),
-        InlineKeyboardButton(text="🥩 Еда", callback_data="inv_food")
-    )
-    kb.add(InlineKeyboardButton(text="❌ Закрыть", callback_data="close_menu"))
+    
+    buttons = [
+        [InlineKeyboardButton(text="💸 Продать", callback_data="sell_resources")],
+        [
+            InlineKeyboardButton(text="🪨 Руда", callback_data="inv_ore"),
+            InlineKeyboardButton(text="🎨 Материалы", callback_data="inv_mats"),
+            InlineKeyboardButton(text="🧪 Расходники", callback_data="inv_pots"),
+            InlineKeyboardButton(text="🥩 Еда", callback_data="inv_food")
+        ],
+        [InlineKeyboardButton(text="❌ Закрыть", callback_data="close_menu")]
+    ]
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
     await message.answer(text, reply_markup=kb, parse_mode="Markdown")
 
 @dp.callback_query(lambda c: c.data.startswith('inv_'))
@@ -531,9 +551,18 @@ async def change_inv_tab(callback_query: types.CallbackQuery):
         "pots": f"🧪 Расходники: {user[22]}",
         "food": f"🥩 Еда: {user[23]}"
     }.get(tab, "Раздел")
-    kb = InlineKeyboardMarkup(inline_keyboard=[], row_width=4)
-    kb.row(InlineKeyboardButton(text="🪨 Руда", callback_data="inv_ore"), InlineKeyboardButton(text="🎨 Материалы", callback_data="inv_mats"), InlineKeyboardButton(text="🧪 Расходники", callback_data="inv_pots"), InlineKeyboardButton(text="🥩 Еда", callback_data="inv_food"))
-    kb.add(InlineKeyboardButton(text="❌ Закрыть", callback_data="close_menu"))
+    
+    buttons = [
+        [
+            InlineKeyboardButton(text="🪨 Руда", callback_data="inv_ore"),
+            InlineKeyboardButton(text="🎨 Материалы", callback_data="inv_mats"),
+            InlineKeyboardButton(text="🧪 Расходники", callback_data="inv_pots"),
+            InlineKeyboardButton(text="🥩 Еда", callback_data="inv_food")
+        ],
+        [InlineKeyboardButton(text="❌ Закрыть", callback_data="close_menu")]
+    ]
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
+    
     await callback_query.message.edit_text(text, reply_markup=kb, parse_mode="Markdown")
     await callback_query.answer()
 
@@ -553,8 +582,8 @@ async def sell_ore(callback_query: types.CallbackQuery):
 # 9. МЕНЮ И УЛУЧШЕНИЯ
 # ============================
 async def open_main_menu(message: types.Message):
-    kb = InlineKeyboardMarkup(inline_keyboard=[], row_width=2)
-    buttons = [
+    buttons = []
+    menu_items = [
         ("⭐ Уровень", "menu_lvl"), ("🔨 Улучшения", "menu_upgrades"),
         ("🔑 Кейсы", "menu_treasures"), ("🟥 Предметы", "menu_items"),
         ("🛡️ Экипировка", "menu_gear"), ("📦 Материалы", "menu_materials"),
@@ -562,27 +591,45 @@ async def open_main_menu(message: types.Message):
         ("⚡ Автобур", "menu_autofarm"), ("📊 Статистика", "menu_stats"),
         ("🌙 Торговец", "menu_trader"), ("❌ Закрыть", "close_menu")
     ]
-    for text, cb in buttons: kb.add(InlineKeyboardButton(text=text, callback_data=cb))
+    # Создаем ряды по 2 кнопки
+    for i in range(0, len(menu_items), 2):
+        row = []
+        row.append(InlineKeyboardButton(text=menu_items[i][0], callback_data=menu_items[i][1]))
+        if i + 1 < len(menu_items):
+            row.append(InlineKeyboardButton(text=menu_items[i+1][0], callback_data=menu_items[i+1][1]))
+        buttons.append(row)
+    
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
     await message.answer("☀️ **Главное меню**\nВыбери раздел:", reply_markup=kb, parse_mode="Markdown")
 
 @dp.callback_query(lambda c: c.data == 'menu_upgrades')
 async def show_upgrades(callback_query: types.CallbackQuery):
-    kb = InlineKeyboardMarkup(inline_keyboard=[], row_width=2)
-    buttons = [("🔨 Инструмент", "upg_tool"), ("🪙 Шахта", "upg_mine"), ("🔮 Индигониум", "upg_indy"), ("⚔️ Боевые", "upg_combat"), ("📦 Кейсы", "upg_cases")]
-    for text, cb in buttons: kb.add(InlineKeyboardButton(text=text, callback_data=cb))
-    kb.add(InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_main_menu"))
+    buttons = [
+        [InlineKeyboardButton(text="🔨 Инструмент", callback_data="upg_tool")],
+        [InlineKeyboardButton(text="🪙 Шахта", callback_data="upg_mine")],
+        [InlineKeyboardButton(text="🔮 Индигониум", callback_data="upg_indy")],
+        [InlineKeyboardButton(text="⚔️ Боевые", callback_data="upg_combat")],
+        [InlineKeyboardButton(text="📦 Кейсы", callback_data="upg_cases")],
+        [InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_main_menu")]
+    ]
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
     await callback_query.message.edit_text("🔨 **Улучшения**\nВыбери категорию:", reply_markup=kb, parse_mode="Markdown")
     await callback_query.answer()
 
 @dp.callback_query(lambda c: c.data == 'upg_tool')
 async def upg_tool(callback_query: types.CallbackQuery):
     user = get_player(callback_query.from_user.id)
-    kb = InlineKeyboardMarkup(inline_keyboard=[], row_width=2)
-    if user[28] < 20: kb.add(InlineKeyboardButton(text="🔥 Мощность", callback_data="upg_power"))
-    else: kb.add(InlineKeyboardButton(text="🔥 Мощность [МАКС]", callback_data="none"))
-    if user[29] < 20: kb.add(InlineKeyboardButton(text="🍀 Удача", callback_data="upg_luck"))
-    else: kb.add(InlineKeyboardButton(text="🍀 Удача [МАКС]", callback_data="none"))
-    kb.add(InlineKeyboardButton(text="⬅️ Назад", callback_data="menu_upgrades"))
+    buttons = []
+    if user[28] < 20:
+        buttons.append([InlineKeyboardButton(text="🔥 Мощность", callback_data="upg_power")])
+    else:
+        buttons.append([InlineKeyboardButton(text="🔥 Мощность [МАКС]", callback_data="none")])
+    if user[29] < 20:
+        buttons.append([InlineKeyboardButton(text="🍀 Удача", callback_data="upg_luck")])
+    else:
+        buttons.append([InlineKeyboardButton(text="🍀 Удача [МАКС]", callback_data="none")])
+    buttons.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="menu_upgrades")])
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
     await callback_query.message.edit_text("🔨 **Инструмент**", reply_markup=kb, parse_mode="Markdown")
     await callback_query.answer()
 
@@ -631,12 +678,17 @@ async def upg_mine(callback_query: types.CallbackQuery):
 @dp.callback_query(lambda c: c.data == 'upg_indy')
 async def upg_indy(callback_query: types.CallbackQuery):
     user = get_player(callback_query.from_user.id)
-    kb = InlineKeyboardMarkup(inline_keyboard=[], row_width=2)
-    if user[31] < 20: kb.add(InlineKeyboardButton(text="🔮 Количество Индигониума", callback_data="upg_indy_q"))
-    else: kb.add(InlineKeyboardButton(text="🔮 Количество Индигониума [МАКС]", callback_data="none"))
-    if user[32] < 20: kb.add(InlineKeyboardButton(text="🎯 Шанс выпадения", callback_data="upg_indy_c"))
-    else: kb.add(InlineKeyboardButton(text="🎯 Шанс выпадения [МАКС]", callback_data="none"))
-    kb.add(InlineKeyboardButton(text="⬅️ Назад", callback_data="menu_upgrades"))
+    buttons = []
+    if user[31] < 20:
+        buttons.append([InlineKeyboardButton(text="🔮 Количество Индигониума", callback_data="upg_indy_q")])
+    else:
+        buttons.append([InlineKeyboardButton(text="🔮 Количество Индигониума [МАКС]", callback_data="none")])
+    if user[32] < 20:
+        buttons.append([InlineKeyboardButton(text="🎯 Шанс выпадения", callback_data="upg_indy_c")])
+    else:
+        buttons.append([InlineKeyboardButton(text="🎯 Шанс выпадения [МАКС]", callback_data="none")])
+    buttons.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="menu_upgrades")])
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
     await callback_query.message.edit_text("🔮 **Индигониум**", reply_markup=kb, parse_mode="Markdown")
     await callback_query.answer()
 
@@ -671,12 +723,14 @@ async def upg_indy_c(callback_query: types.CallbackQuery):
 @dp.callback_query(lambda c: c.data == 'upg_combat')
 async def upg_combat(callback_query: types.CallbackQuery):
     user = get_player(callback_query.from_user.id)
-    kb = InlineKeyboardMarkup(inline_keyboard=[], row_width=2)
-    kb.add(InlineKeyboardButton(text=f"❤️ Макс. ОЗ [{user[36]}/20]", callback_data="upg_hp"))
-    kb.add(InlineKeyboardButton(text=f"💖 Реген [{user[37]}/20]", callback_data="upg_regen"))
-    kb.add(InlineKeyboardButton(text=f"⚡ Уклонение [{user[38]}/20]", callback_data="upg_dodge"))
-    kb.add(InlineKeyboardButton(text=f"🎯 Промах [{user[39]}/20]", callback_data="upg_miss"))
-    kb.add(InlineKeyboardButton(text="⬅️ Назад", callback_data="menu_upgrades"))
+    buttons = [
+        [InlineKeyboardButton(text=f"❤️ Макс. ОЗ [{user[36]}/20]", callback_data="upg_hp")],
+        [InlineKeyboardButton(text=f"💖 Реген [{user[37]}/20]", callback_data="upg_regen")],
+        [InlineKeyboardButton(text=f"⚡ Уклонение [{user[38]}/20]", callback_data="upg_dodge")],
+        [InlineKeyboardButton(text=f"🎯 Промах [{user[39]}/20]", callback_data="upg_miss")],
+        [InlineKeyboardButton(text="⬅️ Назад", callback_data="menu_upgrades")]
+    ]
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
     await callback_query.message.edit_text("⚔️ **Боевые улучшения**", reply_markup=kb, parse_mode="Markdown")
     await callback_query.answer()
 
@@ -776,9 +830,15 @@ async def admin_panel(message: types.Message):
     if message.from_user.id not in ADMIN_IDS:
         await message.answer("⛔ Доступ запрещён!")
         return
-    kb = InlineKeyboardMarkup(inline_keyboard=[], row_width=2)
-    buttons = [("📊 Чекать игрока", "adm_check"), ("💰 Выдать ресурсы", "adm_give"), ("📦 Выдать кейс", "adm_case"), ("🛡️ Выдать экип", "adm_eq"), ("📥 Забрать ресурсы", "adm_take")]
-    for text, cb in buttons: kb.add(InlineKeyboardButton(text=text, callback_data=cb))
+    
+    buttons = [
+        [InlineKeyboardButton(text="📊 Чекать игрока", callback_data="adm_check")],
+        [InlineKeyboardButton(text="💰 Выдать ресурсы", callback_data="adm_give")],
+        [InlineKeyboardButton(text="📦 Выдать кейс", callback_data="adm_case")],
+        [InlineKeyboardButton(text="🛡️ Выдать экип", callback_data="adm_eq")],
+        [InlineKeyboardButton(text="📥 Забрать ресурсы", callback_data="adm_take")]
+    ]
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
     await message.answer("🛠️ **Админ-панель**", reply_markup=kb, parse_mode="Markdown")
 
 @dp.callback_query(lambda c: c.data == 'adm_check')
